@@ -5,7 +5,8 @@ license: MIT
 description: IO image decoder for Garnet graphics using stb_image
 dependencies:
   garnet-graphics:
-    path: ../graphics
+    github: garnet-engine/graphics
+    branch: main
   lib_stb_image:
     github: garnet-engine/LibSTBImage
-    commit: 32bc23af165dbe004a7468426f09e6701463bc72
+    branch: main
