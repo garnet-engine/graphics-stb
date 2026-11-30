@@ -3,18 +3,24 @@ require "../src/garnet-graphics-stb"
 require "file/tempfile"
 
 describe Garnet::Graphics::STBDecoder do
-  it "decodes the card through IO and retains only source metadata in its descriptor" do
-    path = File.expand_path("../../mumorpuger/assets/card.png", __DIR__)
-    source = Garnet::Content::FileSource.new(path)
-    decoder = Garnet::Graphics::STBDecoder.new
-    texture = Garnet::Graphics::Texture.load(source, decoder)
-    texture.width.should be > 0
-    texture.resource.source.same?(source).should be_true
-    source.open do |io|
-      image = decoder.decode(io)
-      image.width.should eq(texture.width)
-      image.pixels.size.should eq(image.width * image.height * 4)
-      io.closed?.should be_false
+  it "decodes an image file through IO and retains only source metadata in its descriptor" do
+    file = File.tempfile("garnet_stb_card", ".png")
+    begin
+      file.write(PNG)
+      file.close
+      source = Garnet::Content::FileSource.new(file.path)
+      decoder = Garnet::Graphics::STBDecoder.new
+      texture = Garnet::Graphics::Texture.load(source, decoder)
+      texture.width.should be > 0
+      texture.resource.source.same?(source).should be_true
+      source.open do |io|
+        image = decoder.decode(io)
+        image.width.should eq(texture.width)
+        image.pixels.size.should eq(image.width * image.height * 4)
+        io.closed?.should be_false
+      end
+    ensure
+      file.delete
     end
   end
 
