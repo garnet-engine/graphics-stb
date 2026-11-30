@@ -1,0 +1,11 @@
+name: garnet-graphics-stb
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+description: IO image decoder for Garnet graphics using stb_image
+dependencies:
+  garnet-graphics:
+    path: ../graphics
+  lib_stb_image:
+    github: garnet-engine/LibSTBImage
+    commit: 32bc23af165dbe004a7468426f09e6701463bc72
