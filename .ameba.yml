@@ -1,0 +1,12 @@
+# Ameba configuration (https://github.com/crystal-ameba/ameba)
+Globs:
+  - "**/*.cr"
+  - "!lib/**"
+  - "!.garnet/**"
+  - "!build/**"
+  - "!build-web/**"
+  - "!native/**"
+  - "!vendor/**"
+
+Naming/BlockParameterName:
+  Enabled: false
