@@ -64,5 +64,18 @@ module Garnet::Graphics
   STB_EXTENSIONS = [".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".psd", ".pnm", ".ppm", ".pgm"]
 end
 
-Garnet::Content::Importer.register(
-  Garnet::Content::Importer.loader("texture", Garnet::Graphics::STB_EXTENSIONS, Garnet::Graphics::Texture))
+module Garnet::Graphics
+  # The "texture" importer for `STB_EXTENSIONS`: its `mipmaps` setting
+  # builds a mip chain when the texture loads, and its thumbnail is the
+  # image shrunk to `Thumbnail::SIZE`.
+  TEXTURE_IMPORTER = Content::LoaderImporter(Texture).new("texture", STB_EXTENSIONS,
+    settings_fields: [Content::SettingField.new("mipmaps", :boolean, JSON::Any.new(false), label: "Mipmaps")],
+    thumbnail: ->(source : Content::Source, _settings : JSON::Any) {
+      Thumbnail.encode(source.open { |io| STBDecoder.new.decode(io) }).as(Bytes?)
+    }) do |source, settings|
+    Texture.load(source, mipmaps: settings["mipmaps"]?.try(&.as_bool?) || false)
+  end
+end
+
+Garnet::Content::Importer.register(Garnet::Graphics::TEXTURE_IMPORTER)
+Garnet::Graphics::ImageDecoder.default = Garnet::Graphics::STBDecoder.new unless Garnet::Graphics::ImageDecoder.default?
