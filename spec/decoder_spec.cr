@@ -51,7 +51,7 @@ describe "Garnet::Graphics::Texture.load" do
 
   it "builds mip chains from the mipmaps import setting and makes thumbnails" do
     importer = Garnet::Graphics::TEXTURE_IMPORTER
-    importer.default_settings.should eq(JSON.parse(%({"mipmaps":false})))
+    importer.default_settings.should eq(JSON.parse(%({"mipmaps":false,"compression":"none","color_space":"srgb"})))
     source = Garnet::Content::MemorySource.new(PNG)
     importer.load(source).resource.mip_levels.should eq(1)
     importer.load(source, JSON.parse(%({"mipmaps":true}))).resource.mip_levels.should eq(2)
