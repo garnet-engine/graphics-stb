@@ -28,6 +28,26 @@ jobs:
             git config --global url."https://x-access-token:${GARNET_SHARDS_TOKEN}@github.com/garnet-engine/".insteadOf "https://github.com/garnet-engine/"
           fi
 
+      - name: Cache basisu
+        id: basisu
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/basisu
+          key: basisu-v2_50-${{ runner.os }}
+
+      # Texture compression specs run Basis Universal's encoder.
+      - name: Build basisu
+        if: steps.basisu.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch v2_50 https://github.com/BinomialLLC/basis_universal.git "$RUNNER_TEMP/basisu"
+          cmake -S "$RUNNER_TEMP/basisu" -B "$RUNNER_TEMP/basisu/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/basisu/build" --parallel --target basisu
+          mkdir -p ~/.local/bin
+          cp "$RUNNER_TEMP/basisu/bin/basisu" ~/.local/bin/
+
+      - name: Put basisu on PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Install shards
         run: shards install
 
