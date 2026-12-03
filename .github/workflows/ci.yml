@@ -53,3 +53,58 @@ jobs:
 
       - name: Run specs
         run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH):src" crystal spec
+
+  windows:
+    # LibSTBImage's postinstall builds stb_image.lib with MSVC (cl + lib);
+    # make runs from Git Bash, whose sh runs the recipes.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.19.1
+
+      - name: Configure access to private garnet-engine shards
+        env:
+          GARNET_SHARDS_TOKEN: ${{ secrets.GARNET_SHARDS_TOKEN }}
+        run: |
+          if [ -n "${GARNET_SHARDS_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${GARNET_SHARDS_TOKEN}@github.com/garnet-engine/".insteadOf "https://github.com/garnet-engine/"
+          fi
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install make
+        run: choco install make --no-progress -y
+
+      - name: Cache basisu
+        id: basisu
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/basisu.exe
+          key: basisu-v2_50-${{ runner.os }}
+
+      # Texture compression specs run Basis Universal's encoder.
+      - name: Build basisu
+        if: steps.basisu.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch v2_50 https://github.com/BinomialLLC/basis_universal.git "$RUNNER_TEMP/basisu"
+          cmake -S "$RUNNER_TEMP/basisu" -B "$RUNNER_TEMP/basisu/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/basisu/build" --parallel --target basisu
+          mkdir -p ~/.local/bin
+          cp "$(find "$RUNNER_TEMP/basisu" -name basisu.exe | head -n 1)" ~/.local/bin/
+
+      - name: Put basisu on PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # shards runs LibSTBImage's postinstall (make) through cmd.exe.
+      - name: Install shards
+        run: shards install
+
+      - name: Run specs
+        run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH);src" crystal spec
