@@ -99,8 +99,9 @@ jobs:
           mkdir -p ~/.local/bin
           cp "$(find "$RUNNER_TEMP/basisu" -name basisu.exe | head -n 1)" ~/.local/bin/
 
+      # GITHUB_PATH entries reach native processes as-is, so use the Windows form.
       - name: Put basisu on PATH
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: cygpath -w "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # shards runs LibSTBImage's postinstall (make) through cmd.exe.
       - name: Install shards
