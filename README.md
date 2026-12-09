@@ -21,6 +21,8 @@ texture = Garnet::Graphics::Texture.load(source, Garnet::Graphics::STBDecoder.ne
 | `compression` | `none` (default), `bc1`, `bc3`, `bc4`, `bc5`, `bc7`, `astc_4x4` … `astc_12x12` | GPU block compression, encoded at import into a KTX2 artifact |
 | `mipmaps` | `false` (default), `true` | A full mip chain: baked at import for compressed and HDR textures, generated on load otherwise |
 | `color_space` | `srgb` (default), `linear` | `linear` for normal maps, masks and other data |
+| `max_size` | `0` (default, unlimited) … `16384` | Non-destructively caps the longest side in imported artifacts and on runtime load (source file stays untouched) |
+| `normal_map` | `false` (default), `true` | Forces linear color space and re-normalizes tangent-space XYZ vectors during downscaling and mip generation |
 
 Use BC7 (or BC1 for opaque color, BC5 for two-channel data) on desktop GPUs and ASTC on Apple and mobile GPUs, choosing per platform with the importer settings' `platforms` overrides (see [content](../content/README.md#import-settings)):
 
