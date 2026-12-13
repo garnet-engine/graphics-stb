@@ -35,6 +35,11 @@ Compressed artifacts load like any texture (`TEXTURE_IMPORTER.load(database.impo
 
 Compression runs Basis Universal's `basisu` (2.0 or newer), found on `PATH` or at `GARNET_BASISU`: `brew install basis_universal` on macOS, or build [basis_universal](https://github.com/BinomialLLC/basis_universal) with CMake elsewhere (CI does). `TextureCompressor.available?`, `.version` and `.diagnostic` report on it. Without it, textures with a compression setting import uncompressed and the importer logs the diagnostic (with install instructions) once; their artifacts are keyed by the encoder's availability, so they are imported again, compressed, once `basisu` is installed.
 
+Concurrent imports share the first completed encoder probe. Reset the
+probe with `TextureCompressor.reset` after changing `PATH` or
+`GARNET_BASISU`. Isolated scene-loading workers can run the encoder
+directly. Each invocation removes its temporary diagnostic log on exit.
+
 Metadata loading retains no encoded/decoded payload. On preparation, the decoder temporarily buffers encoded content, checks metadata and decoded extent, requests RGBA8 and frees STB's allocation after copying to an owned Image. The renderer drops that Image after upload. IO stays open for its owner to close.
 
 Default budgets: 64 MiB encoded, 256 MiB decoded. Both can be configured. STB images decode to straight-alpha RGBA8 in the decoder's color space; HDR data comes from `.hdr`/`.exr` files (half floats), not STB. Arbitrary embedded color profiles are not preserved.

@@ -34,20 +34,18 @@ module Garnet::Graphics
     FORMATS = [TextureFormat::BC1, TextureFormat::BC3, TextureFormat::BC4, TextureFormat::BC5, TextureFormat::BC7] +
               Graphics::ASTC_BLOCKS.map_with_index { |_, index| TextureFormat.from_value(TextureFormat::ASTC4x4.value + index) }
 
+    @@probe_lock = Mutex.new
     @@probed = false
-    @@tool : String?
-    @@version : String?
+    @@encoder : Tuple(String, String)?
 
     # The `basisu` executable used, or nil when there is none.
     def self.tool : String?
-      probe
-      @@tool
+      encoder.try(&.first)
     end
 
     # The encoder's version (such as `"2.50.0"`), or nil when it is missing.
     def self.version : String?
-      probe
-      @@version
+      encoder.try(&.last)
     end
 
     # Whether `basisu` is installed and runs.
@@ -67,8 +65,10 @@ module Garnet::Graphics
 
     # Looks for the encoder again, after `PATH` or `GARNET_BASISU` changed.
     def self.reset : Nil
-      @@probed = false
-      @@tool = @@version = nil
+      @@probe_lock.synchronize do
+        @@probed = false
+        @@encoder = nil
+      end
     end
 
     # Compresses *image* to *format*, with a full mip chain when *mipmaps*.
@@ -116,11 +116,24 @@ module Garnet::Graphics
       arguments + ["-output_file", output, input]
     end
 
-    private def self.run(executable : String, arguments : Array(String)) : Nil
-      log = IO::Memory.new
+    # An IO::Memory redirect starts two pipe readers on other fibers. A
+    # Windows isolated worker cannot service their completion events.
+    private def self.capture(executable : String, arguments : Array(String))
+      log = File.tempfile("garnet-basisu-", ".log")
       status = Process.run(executable, arguments, output: log, error: log)
+      log.rewind
+      {status, log.gets_to_end}
+    ensure
+      if log
+        log.close
+        log.delete
+      end
+    end
+
+    private def self.run(executable : String, arguments : Array(String)) : Nil
+      status, log = capture(executable, arguments)
       return if status.success?
-      raise TextureCompressionError.new("basisu failed (#{status.exit_code}): #{log.to_s.lines.last(5).join(" ")}")
+      raise TextureCompressionError.new("basisu failed (#{status.exit_code}): #{log.lines.last(5).join(" ")}")
     rescue error : File::Error | IO::Error
       raise TextureCompressionError.new("Could not run #{executable}: #{error.message}", cause: error)
     end
@@ -149,22 +162,32 @@ module Garnet::Graphics
       output
     end
 
-    private def self.probe : Nil
-      return if @@probed
-      @@probed = true
+    # Do not let a simultaneous import cache an uncompressed result while
+    # the first caller is still waiting for the version command.
+    private def self.encoder : Tuple(String, String)?
+      @@probe_lock.synchronize do
+        unless @@probed
+          @@encoder = probe
+          @@probed = true
+        end
+        @@encoder
+      end
+    end
+
+    private def self.probe : Tuple(String, String)?
       candidate = ENV["GARNET_BASISU"]? || Process.find_executable("basisu")
       return unless candidate
-      log = IO::Memory.new
-      status = Process.run(candidate, ["-version"], output: log, error: log)
-      match = log.to_s.match(/v(\d+)\.(\d+)\.?(\d+)?/)
+      status, log = capture(candidate, ["-version"])
+      match = log.match(/v(\d+)\.(\d+)\.?(\d+)?/)
       if status.success? && match && match[1].to_i >= 2
-        @@tool = candidate
-        @@version = "#{match[1]}.#{match[2]}.#{match[3]? || 0}"
+        {candidate, "#{match[1]}.#{match[2]}.#{match[3]? || 0}"}
       else
-        Log.warn { "Ignoring #{candidate}: texture compression needs basisu 2.0 or newer (#{log.to_s.lines.first?})" }
+        Log.warn { "Ignoring #{candidate}: texture compression needs basisu 2.0 or newer (#{log.lines.first?})" }
+        nil
       end
     rescue error : File::Error | IO::Error
       Log.warn { "Could not run #{candidate}: #{error.message}" }
+      nil
     end
   end
 end
