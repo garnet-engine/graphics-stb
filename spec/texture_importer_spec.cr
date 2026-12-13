@@ -177,3 +177,35 @@ describe G::STBDecoder do
     G::Texture.load(fixture("texture.png")).resource.layout.should be_nil
   end
 end
+
+describe G::TextureCompressor do
+  it "gives every concurrent first import the same encoder version" do
+    with_basisu(ENV["GARNET_BASISU"]?) do
+      versions = Channel((String | Exception)?).new(8)
+      8.times do
+        spawn do
+          versions.send(G::TextureCompressor.version)
+        rescue error
+          versions.send(error)
+        end
+      end
+      results = Array.new(8) { versions.receive }
+      results.each { |result| raise result if result.is_a?(Exception) }
+      version = G::TextureCompressor.version || fail "expected a working basisu"
+      results.should eq([version] * 8)
+    end
+  end
+
+  {% if flag?(:execution_context) %}
+    it "can probe and encode from a cold isolated scene-loading worker" do
+      with_basisu(ENV["GARNET_BASISU"]?) do
+        Fiber::ExecutionContext::Isolated.new("texture-import") do
+          artifact = import(fixture("smooth.png"), %({"compression":"bc7"}))
+          data = artifact.open { |io| G::KTX2.read(io) }
+          data.format.should eq(G::TextureFormat::BC7)
+        end.wait
+        G::TextureCompressor.available?.should be_true
+      end
+    end
+  {% end %}
+end

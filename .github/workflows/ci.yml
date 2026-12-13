@@ -54,6 +54,9 @@ jobs:
       - name: Run specs
         run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH):src" crystal spec
 
+      - name: Check texture imports from isolated workers
+        run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH):src" crystal spec -Dpreview_mt -Dexecution_context spec/texture_importer_spec.cr
+
   windows:
     # LibSTBImage's postinstall builds stb_image.lib with MSVC (cl + lib);
     # make runs from Git Bash, whose sh runs the recipes.
@@ -109,3 +112,6 @@ jobs:
 
       - name: Run specs
         run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH);src" crystal spec
+
+      - name: Check texture imports from isolated workers
+        run: CRYSTAL_PATH="$(crystal env CRYSTAL_PATH);src" crystal spec -Dpreview_mt -Dexecution_context spec/texture_importer_spec.cr
