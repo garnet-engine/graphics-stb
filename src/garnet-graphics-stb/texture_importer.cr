@@ -67,7 +67,7 @@ module Garnet::Graphics
     end
 
     def version : Int32
-      2
+      3
     end
 
     def settings_fields : Array(Content::SettingField)
@@ -77,6 +77,9 @@ module Garnet::Graphics
           options: COMPRESSIONS.keys),
         Content::SettingField.new("color_space", :choice, JSON::Any.new("srgb"), label: "Color space",
           options: ["srgb", "linear"]),
+        Content::SettingField.new("max_size", :integer, JSON::Any.new(0_i64), label: "Max size",
+          minimum: 0.0, maximum: 16384.0),
+        Content::SettingField.new("normal_map", :boolean, JSON::Any.new(false), label: "Normal map"),
       ]
     end
 
@@ -89,42 +92,86 @@ module Garnet::Graphics
 
     def import(source : Content::Source, settings : JSON::Any, output : IO) : Nil
       encoded = source.open(&.getb_to_end)
+      limit = max_size(settings)
+      normal = normal_map?(settings)
+      space = normal ? ColorSpace::Linear : color_space(settings)
+
       if precomputed = Graphics.texture_decoder?(encoded[0, {encoded.size, 12}.min])
-        data = precomputed.read(IO::Memory.new(encoded, writeable: false))
-        if precomputed.is_a?(KTX2Decoder)
-          output.write(encoded)
-        else
-          data = data.with_mip_chain(Graphics.mip_levels(data.width, data.height)) if mipmaps?(settings)
-          KTX2.write(output, data)
-        end
+        import_precomputed(precomputed, encoded, settings, limit, normal, output)
         return
       end
+
       if format = compression(settings)
-        if data = compress(encoded, format, settings)
+        if data = compress(encoded, format, settings, limit, normal, space)
           return KTX2.write(output, data)
         end
       end
-      STBDecoder.new(color_space: color_space(settings)).info(IO::Memory.new(encoded, writeable: false))
-      output.write(encoded)
+
+      import_uncompressed(encoded, settings, limit, normal, space, output)
+    end
+
+    private def import_precomputed(precomputed, encoded : Bytes, settings : JSON::Any,
+                                   limit : Int32, normal : Bool, output : IO) : Nil
+      data = precomputed.read(IO::Memory.new(encoded, writeable: false))
+      resized = limit > 0 && (data.width > limit || data.height > limit)
+      data = data.downscale(limit, normal_map: normal) if resized
+      if precomputed.is_a?(KTX2Decoder) && !resized
+        output.write(encoded)
+      else
+        data = data.with_mip_chain(Graphics.mip_levels(data.width, data.height)) if mipmaps?(settings)
+        KTX2.write(output, data)
+      end
+    end
+
+    private def import_uncompressed(encoded : Bytes, settings : JSON::Any, limit : Int32,
+                                    normal : Bool, space : ColorSpace, output : IO) : Nil
+      decoder = STBDecoder.new(color_space: space)
+      info = decoder.info(IO::Memory.new(encoded, writeable: false))
+      needs_downscale = limit > 0 && (info.width > limit || info.height > limit)
+      if needs_downscale || (normal && mipmaps?(settings))
+        image = decoder.decode(IO::Memory.new(encoded, writeable: false))
+        image = image.downscale(limit, normal_map: normal) if needs_downscale
+        write_processed_image(image, normal && mipmaps?(settings), output)
+      else
+        output.write(encoded)
+      end
+    end
+
+    private def write_processed_image(image : Image, normal_mips : Bool, output : IO) : Nil
+      if normal_mips
+        base = image.bytes
+        levels = [base] + MipChain.generate(base, image.width, image.height, srgb: false, normal_map: true)
+        KTX2.write(output, TextureData.new(TextureFormat::RGBA8, image.width, image.height, levels,
+          color_space: ColorSpace::Linear, alpha_mode: image.alpha_mode))
+      else
+        PNG.encode(image, output)
+      end
     end
 
     # Loads an artifact (or source) as a texture with *settings*: compressed
     # and HDR artifacts with their stored levels, other images decoded on
     # upload in the `color_space` setting with a chain when `mipmaps` is set.
     def load(source : Content::Source, settings : JSON::Any = default_settings) : Texture
-      Texture.load(source, STBDecoder.new(color_space: color_space(settings)), mipmaps: mipmaps?(settings))
+      normal = normal_map?(settings)
+      space = normal ? ColorSpace::Linear : color_space(settings)
+      base_decoder = STBDecoder.new(color_space: space)
+      limit = max_size(settings)
+      decoder : ImageDecoder = limit > 0 ? DownscalingImageDecoder.new(base_decoder, limit, color_space: space, normal_map: normal) : base_decoder
+      Texture.load(source, decoder, mipmaps: mipmaps?(settings))
     end
 
     def thumbnail(source : Content::Source, settings : JSON::Any) : Bytes?
       Thumbnail.encode(source.open { |io| STBDecoder.new(color_space: color_space(settings)).decode(io) })
     end
 
-    private def compress(encoded : Bytes, format : TextureFormat, settings : JSON::Any) : TextureData?
+    private def compress(encoded : Bytes, format : TextureFormat, settings : JSON::Any,
+                         limit : Int32, normal : Bool, space : ColorSpace) : TextureData?
       unless TextureCompressor.available?
         warn_once(TextureCompressor.diagnostic || "basisu is unavailable")
         return
       end
-      image = STBDecoder.new(color_space: color_space(settings)).decode(IO::Memory.new(encoded, writeable: false))
+      image = STBDecoder.new(color_space: space).decode(IO::Memory.new(encoded, writeable: false))
+      image = image.downscale(limit, normal_map: normal) if limit > 0 && (image.width > limit || image.height > limit)
       TextureCompressor.compress(image, format, mipmaps: mipmaps?(settings))
     rescue error : TextureCompressionError
       Log.warn { "#{error.message}; importing the texture uncompressed" }
@@ -147,6 +194,14 @@ module Garnet::Graphics
 
     private def color_space(settings : JSON::Any) : ColorSpace
       settings["color_space"]?.try(&.as_s?) == "linear" ? ColorSpace::Linear : ColorSpace::SRGB
+    end
+
+    private def max_size(settings : JSON::Any) : Int32
+      settings["max_size"]?.try { |v| v.as_i? || v.as_i64?.try(&.to_i) || v.as_f?.try(&.to_i) } || 0
+    end
+
+    private def normal_map?(settings : JSON::Any) : Bool
+      settings["normal_map"]?.try(&.as_bool?) || false
     end
   end
 

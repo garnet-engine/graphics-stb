@@ -41,13 +41,14 @@ describe G::TextureImporter do
     importer.extensions.should contain(".ktx2")
     importer.extensions.should contain(".exr")
     importer.extensions.should contain(".hdr")
-    importer.settings_fields.map(&.key).should eq(["mipmaps", "compression", "color_space"])
+    importer.settings_fields.map(&.key).should eq(["mipmaps", "compression", "color_space", "max_size", "normal_map"])
     options = importer.settings_fields[1].options || fail "no compression options"
     options.should contain("bc7")
     options.should contain("astc_6x6")
     expect_raises(ArgumentError, /compression/) { settings(%({"compression":"etc2"})) }
-    platforms = settings(%({"compression":"bc7","platforms":{"ios":{"compression":"astc_6x6"}}}))
+    platforms = settings(%({"compression":"bc7","platforms":{"ios":{"compression":"astc_6x6","max_size":1024}}}))
     Content::Importer.resolve_settings(platforms, ["ios"])["compression"].should eq(JSON::Any.new("astc_6x6"))
+    Content::Importer.resolve_settings(platforms, ["ios"])["max_size"].should eq(JSON::Any.new(1024_i64))
   end
 
   it "finds Basis Universal's basisu 2.x" do
@@ -136,6 +137,27 @@ describe G::TextureImporter do
     io = IO::Memory.new
     G::KTX2.write(io, data)
     import(Content::MemorySource.new(io.to_slice), %({"compression":"bc7"})).open(&.getb_to_end).should eq(io.to_slice)
+  end
+
+  it "downscales oversized textures to max_size at import and runtime without altering source" do
+    source = fixture("smooth.png") # 64x32
+    original_bytes = source.open(&.getb_to_end)
+
+    artifact = import(source, %({"max_size":32}))
+    tex = G::TEXTURE_IMPORTER.load(artifact, settings(%({"max_size":32})))
+    {tex.width, tex.height}.should eq({32, 16})
+    source.open(&.getb_to_end).should eq(original_bytes)
+
+    # Runtime load on the original untouched source also respects max_size
+    runtime_tex = G::TEXTURE_IMPORTER.load(source, settings(%({"max_size":16})))
+    {runtime_tex.width, runtime_tex.height}.should eq({16, 8})
+
+    # Normal map with mipmaps produces a linear KTX2 with renormalized mip chain
+    norm_artifact = import(source, %({"max_size":32,"normal_map":true,"mipmaps":true}))
+    norm_data = norm_artifact.open { |io| G::KTX2.read(io) }
+    {norm_data.width, norm_data.height}.should eq({32, 16})
+    norm_data.color_space.should eq(G::ColorSpace::Linear)
+    norm_data.levels.size.should eq(G.mip_levels(32, 16))
   end
 end
 
